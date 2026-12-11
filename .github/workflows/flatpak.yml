@@ -39,15 +39,14 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev \
             libxdo-dev libssl-dev
 
-      - name: Build frontend
+      # Same command as the upstream release workflow. A bare `cargo build`
+      # produces a dev binary that loads the dev server URL instead of the
+      # embedded frontend ("Could not connect to localhost").
+      - name: Build app with the Tauri CLI
         working-directory: app
         run: |
           npm ci
-          npm run build
-
-      - name: Build app binary
-        working-directory: app/src-tauri
-        run: cargo build --release
+          npm run tauri -- build --bundles deb
 
       - name: Stage packaging files
         run: |
