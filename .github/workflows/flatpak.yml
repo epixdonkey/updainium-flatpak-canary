@@ -1,0 +1,55 @@
+name: Build Flatpak
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    name: Flatpak x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version name
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=main" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Updainium-${{ steps.ver.outputs.name }}.flatpak
+          manifest-path: com.livrasand.updainium.json
+
+      - name: Checksums
+        run: sha256sum Updainium-*.flatpak > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-package
+          path: |
+            Updainium-*.flatpak
+            SHA256SUMS
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Updainium-*.flatpak
+            SHA256SUMS
+          body: |
+            Unofficial Flatpak build of Updainium ${{ steps.ver.outputs.name }} (canary), for testing before the official Flathub release.
+
+            App by livrasand — https://github.com/livrasand/Updainium
+            Fixes applied to the upstream Flatpak manifest are listed in the README.
