@@ -22,7 +22,7 @@ jobs:
           git -C app checkout 5b5d197185553285d01f2576af7717887dffcf1f
 
       - name: Apply fix patch
-        run: git -C app apply patches/0001-prefer-host-package-format.patch
+        run: git -C app apply "$GITHUB_WORKSPACE/patches/0001-prefer-host-package-format.patch"
 
       - uses: actions/setup-node@v4
         with:
