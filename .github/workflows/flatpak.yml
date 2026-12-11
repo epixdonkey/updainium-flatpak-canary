@@ -25,6 +25,11 @@ jobs:
             echo "name=main" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y flatpak-builder
+
       - name: Build
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
