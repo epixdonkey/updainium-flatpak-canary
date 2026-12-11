@@ -10,14 +10,72 @@ permissions:
   contents: write
 
 jobs:
+  build-app:
+    name: Build patched Updainium from source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout upstream source (pinned)
+        run: |
+          git clone https://github.com/livrasand/Updainium.git app
+          git -C app checkout 5b5d197185553285d01f2576af7717887dffcf1f
+
+      - name: Apply fix patch
+        run: git -C app apply patches/0001-prefer-host-package-format.patch
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            build-essential curl wget file pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev
+
+      - name: Build frontend
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build app binary
+        working-directory: app/src-tauri
+        run: cargo build --release
+
+      - name: Stage packaging files
+        run: |
+          mkdir -p stage/icons
+          cp app/src-tauri/target/release/updainium stage/updainium
+          cp app/src-tauri/icons/32x32.png stage/icons/32x32.png
+          cp app/src-tauri/icons/128x128.png stage/icons/128x128.png
+          cp 'app/src-tauri/icons/128x128@2x.png' 'stage/icons/128x128@2x.png'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-binary
+          path: stage/
+
   flatpak:
     name: Flatpak x86_64
+    needs: build-app
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
       options: --privileged
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-binary
+          path: stage/
 
       - name: Version name
         id: ver
@@ -52,7 +110,7 @@ jobs:
             Updainium-*.flatpak
             SHA256SUMS
           body: |
-            Unofficial Flatpak build of Updainium ${{ steps.ver.outputs.name }} (canary), for testing before the official Flathub release.
+            Unofficial Flatpak build of Updainium ${{ steps.ver.outputs.name }} (canary), built from source with the host-package-format fix applied (see README), for testing before the official Flathub release.
 
-            App by livrasand — https://github.com/livrasand/Updainium
-            Fixes applied to the upstream Flatpak manifest are listed in the README.
+            App by livrasand — https://github.com/livrasand/Updainium (pinned commit in the workflow).
+            Fixes applied on top of upstream are listed in the README.

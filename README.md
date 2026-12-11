@@ -29,3 +29,16 @@ Grab `Updainium-<version>.flatpak` from [Releases](../../releases), verify it ag
 - The app inside still reports its own version as `1.6.4` (upstream did not bump `tauri.conf.json` for the canary); the release tag here follows the upstream release tag.
 - These are test builds from upstream release binaries, not from source — the same approach as the [reference repo](https://github.com/epixdonkey/updainium-flatpak). Building from source for the official Flathub submission is tracked upstream in [livrasand/Updainium#197](https://github.com/livrasand/Updainium/issues/197).
 - Upstream's `--talk-name=org.freedesktop.PackageKit` finish-arg is kept for now (the app code does not use PackageKit inside Flatpak and PackageKit lives on the system bus); it can be dropped before the Flathub review.
+
+## App fix: prefer the host's native package format
+
+The upstream app auto-selects release assets with a fixed priority (`.appimage`, `.deb`, `.rpm` on Linux), so on a .deb-based system it picks the AppImage — see livrasand/Updainium#219. Inside Flatpak this is worse: the sandbox cannot even know what the host uses, because `/etc/os-release` belongs to the runtime.
+
+`patches/0001-prefer-host-package-format.patch` fixes this in two small changes:
+
+- `get_platform` (Rust) now detects the host's package family from os-release — preferring `/run/host/os-release`, which Flatpak exposes from the host, over `/etc/os-release` — and reports it as `packageFormat` (`.deb` or `.rpm`) to the frontend. Unknown or other packaging systems report nothing and keep the old behavior.
+- `assetForPlatform` (TypeScript) moves the detected `packageFormat` to the front of the Linux format list, so a Mint/Ubuntu/Debian host gets the `.deb` asset and a Fedora/openSUSE host gets the `.rpm`.
+
+The workflow builds Updainium from source (upstream pinned commit, patch applied), then packages the resulting binary — so releases from this repo contain the fixed app.
+
+To move to a newer upstream commit: update the pinned SHA in `.github/workflows/flatpak.yml` and re-apply the patch (`git -C app apply patches/0001-prefer-host-package-format.patch`) — the CI fails loudly if the patch no longer applies.

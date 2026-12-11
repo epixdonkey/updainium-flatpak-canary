@@ -1,0 +1,86 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index eb8a437..ad51ba0 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -32,6 +32,8 @@ use tokio::sync::Mutex;
+ struct Platform {
+     os: &'static str,
+     arch: &'static str,
++    #[serde(rename = "packageFormat", skip_serializing_if = "Option::is_none")]
++    package_format: Option<String>,
+ }
+ 
+ #[derive(serde::Serialize)]
+@@ -880,6 +882,44 @@ fn get_platform() -> Platform {
+     Platform {
+         os: std::env::consts::OS,
+         arch: std::env::consts::ARCH,
++        package_format: linux_package_format(),
++    }
++}
++
++/// The native package format of the host (".deb" or ".rpm"), detected from
++/// os-release. Inside Flatpak, /etc/os-release belongs to the runtime, so the
++/// host's os-release exposed at /run/host/os-release is preferred. `None` when
++/// the format cannot be determined (other packaging systems, non-Linux).
++fn linux_package_format() -> Option<String> {
++    #[cfg(not(target_os = "linux"))]
++    return None;
++    #[cfg(target_os = "linux")]
++    {
++        let content = std::fs::read_to_string("/run/host/os-release")
++            .or_else(|_| std::fs::read_to_string("/etc/os-release"))
++            .ok()?;
++        let ids = content
++            .lines()
++            .filter_map(|line| {
++                let value = line.strip_prefix("ID=").or_else(|| line.strip_prefix("ID_LIKE="))?;
++                Some(value.trim_matches('"').to_lowercase())
++            })
++            .collect::<Vec<_>>()
++            .join(" ");
++        let matches_any = |families: &[&str]| families.iter().any(|f| ids.contains(f));
++        if matches_any(&[
++            "debian", "ubuntu", "mint", "apt", "pop", "elementary", "zorin", "deepin",
++            "kali", "mx", "antix", "voyager", "pardus", "trisquel",
++        ]) {
++            return Some(".deb".to_string());
++        }
++        if matches_any(&[
++            "fedora", "rhel", "redhat", "centos", "rocky", "alma", "suse", "mageia",
++            "mandriva", "amzn", "azurelinux", "nobara", "ultramarine",
++        ]) {
++            return Some(".rpm".to_string());
++        }
++        None
+     }
+ }
+ 
+diff --git a/src/lib/assets.ts b/src/lib/assets.ts
+index 79e3b2b..b084640 100644
+--- a/src/lib/assets.ts
++++ b/src/lib/assets.ts
+@@ -1,4 +1,4 @@
+-export type Platform = { os: string; arch: string };
++export type Platform = { os: string; arch: string; packageFormat?: string };
+ export type Architecture = "auto" | "x86_64" | "aarch64" | "x86" | "arm";
+ export type AssetPatternMode = "exact" | "regex";
+ export type ReleaseAsset = { name: string; browser_download_url: string; sha256?: string | null };
+@@ -109,8 +109,16 @@ export function assetMatchesArchitecture(
+  * never auto-selected.
+  */
+ export function assetForPlatform(assets: ReleaseAsset[], platform: Platform): ReleaseAsset | undefined {
+-  const extensions = formats[platform.os];
++  let extensions = formats[platform.os];
+   if (!extensions) return undefined;
++  // Prefer the host's native package format (.deb/.rpm) over AppImage when the
++  // backend could detect it from os-release, so deb-based hosts get the .deb.
++  if (platform.os === "linux" && platform.packageFormat && extensions.includes(platform.packageFormat)) {
++    extensions = [
++      platform.packageFormat,
++      ...extensions.filter((extension) => extension !== platform.packageFormat),
++    ];
++  }
+   const aliases = archAliases[platform.arch] ?? [platform.arch];
+ 
+   const extensionCandidates = assets.flatMap((asset) => {
